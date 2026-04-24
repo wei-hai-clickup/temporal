@@ -946,10 +946,15 @@ func (d *namespaceHandler) upsertCustomSearchAttributesAliases(
 	upsert map[string]string,
 ) (map[string]string, error) {
 	result := util.CloneMapNonNil(current)
+	currentAliasToField := util.InverseMap(current)
 	for key, value := range upsert {
 		if value == "" {
 			delete(result, key)
 		} else if _, ok := current[key]; !ok {
+			if _, aliasExists := currentAliasToField[value]; aliasExists {
+				// Another concurrent request already claimed this alias for a different field.
+				return nil, errCustomSearchAttributeFieldAlreadyAllocated
+			}
 			result[key] = value
 		} else {
 			return nil, errCustomSearchAttributeFieldAlreadyAllocated
