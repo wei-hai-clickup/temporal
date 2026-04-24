@@ -362,6 +362,7 @@ func (d *matcherData) EnqueuePollerAndWait(ctxs []context.Context, poller *waiti
 type immediateMatchResult struct {
 	canSyncMatch bool
 	gotSyncMatch bool
+	rateLimited  bool
 }
 
 func (d *matcherData) MatchTaskImmediately(task *internalTask) immediateMatchResult {
@@ -379,13 +380,13 @@ func (d *matcherData) MatchTaskImmediately(task *internalTask) immediateMatchRes
 
 	task.initMatch(d)
 	d.tasks.Add(task)
-	d.findAndWakeMatches()
+	rateLimited := d.findAndWakeMatches()
 	// don't wait, check if match() picked this one already
 	if task.matchResult != nil {
 		return immediateMatchResult{canSyncMatch: true, gotSyncMatch: true}
 	}
 	d.tasks.Remove(task)
-	return immediateMatchResult{canSyncMatch: true}
+	return immediateMatchResult{canSyncMatch: true, rateLimited: rateLimited}
 }
 
 func (d *matcherData) MatchPollerImmediately(poller *waitingPoller) *matchResult {
@@ -494,8 +495,8 @@ func (d *matcherData) allowForwarding() (allowForwarding bool) {
 	return delayToForwardingAllowed <= 0
 }
 
-// call with lock held
-func (d *matcherData) findAndWakeMatches() {
+// call with lock held. Returns true if a match was found but blocked by rate limiting.
+func (d *matcherData) findAndWakeMatches() (rateLimited bool) {
 	allowForwarding := d.canForward && d.allowForwarding()
 
 	now := d.timeSource.Now().UnixNano()
@@ -507,14 +508,14 @@ func (d *matcherData) findAndWakeMatches() {
 		if task == nil || poller == nil {
 			// no more current matches, stop rate limit timer if was running
 			d.rateLimitTimer.unset()
-			return
+			return false
 		}
 
 		// check ready time
 		delay := d.rateLimitManager.readyTimeForTask(task).delay(now)
 		d.rateLimitTimer.set(d.timeSource, d.rematchAfterTimer, delay)
 		if delay > 0 {
-			return // not ready yet, timer will call match later
+			return true // not ready yet, timer will call match later
 		}
 
 		// ready to signal match

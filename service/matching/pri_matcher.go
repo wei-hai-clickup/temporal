@@ -383,8 +383,9 @@ func (tm *priTaskMatcher) forwardPolls(
 
 // offerResult contains the outcome of an Offer attempt.
 type offerResult struct {
-	matched bool
-	err     error
+	matched     bool
+	rateLimited bool
+	err         error
 }
 
 func (tm *priTaskMatcher) Offer(ctx context.Context, task *internalTask) offerResult {
@@ -418,6 +419,9 @@ func (tm *priTaskMatcher) Offer(ctx context.Context, task *internalTask) offerRe
 		return finish()
 	} else if !immediateResult.canSyncMatch {
 		return offerResult{}
+	}
+	if immediateResult.rateLimited {
+		return offerResult{rateLimited: true}
 	}
 
 	// We only block if we are the root and the task is forwarded from a backlog.

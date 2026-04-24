@@ -681,8 +681,9 @@ func (c *physicalTaskQueueManagerImpl) GetInternalTaskQueueStatus() []*taskqueue
 }
 
 type syncMatchResult struct {
-	matched bool
-	err     error
+	matched     bool
+	rateLimited bool
+	err         error
 }
 
 func (c *physicalTaskQueueManagerImpl) TrySyncMatch(ctx context.Context, task *internalTask) syncMatchResult {
